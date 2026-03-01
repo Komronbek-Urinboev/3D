@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Particles: Stealth Mode</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; }
+
+        /* Видео скрыто, но остается в DOM для работы MediaPipe */
+        #video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+        /* Минималистичные кнопки без лишнего декора */
+        #controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            background: rgba(255, 255, 255, 0.03);
+            color: rgba(255, 255, 255, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 8px 18px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 11px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            transition: all 0.4s ease;
+        }
+        button:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border-color: #4da6ff;
+        }
+        button.active {
+            background: rgba(77, 166, 255, 0.2);
+            color: #4da6ff;
+            border-color: #4da6ff;
+            box-shadow: 0 0 15px rgba(77, 166, 255, 0.2);
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <video id="video" autoplay playsinline></video>
+
+    <div id="canvas-container"></div>
+
+    <div id="controls">
+        <button id="btn-sphere" class="active" onclick="setShape('sphere')">Sphere</button>
+        <button id="btn-heart" onclick="setShape('heart')">Heart</button>
+        <button id="btn-saturn" onclick="setShape('saturn')">Saturn</button>
+        <button id="btn-fireworks" onclick="setShape('fireworks')">Explosion</button>
+    </div>
+
+    <script>
+        // --- 1. THREE.JS ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const particleCount = 9000;
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(particleCount * 3);
+        const colors = new Float32Array(particleCount * 3);
+        const targetPositions = new Float32Array(particleCount * 3);
+
+        const material = new THREE.PointsMaterial({
+            size: 0.35,
+            vertexColors: true,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            opacity: 0.7,
+            depthWrite: false
+        });
+
+        const particleSystem = new THREE.Points(geometry, material);
+        scene.add(particleSystem);
+
+        // --- 2. ШАБЛОНЫ ФИГУР ---
+        const shapes = {
+            sphere: () => {
+                for (let i = 0; i < particleCount; i++) {
+                    const r = 20;
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.acos(2 * Math.random() - 1);
+                    targetPositions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+                    targetPositions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+                    targetPositions[i*3+2] = r * Math.cos(phi);
+                }
+            },
+            heart: () => {
+                for (let i = 0; i < particleCount; i++) {
+                    const t = Math.random() * Math.PI * 2;
+                    const r = Math.random() * 1.4;
+                    targetPositions[i*3] = 16 * Math.pow(Math.sin(t), 3) * r;
+                    targetPositions[i*3+1] = (13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t)) * r;
+                    targetPositions[i*3+2] = (Math.random() - 0.5) * 8;
+                }
+            },
+            saturn: () => {
+                for (let i = 0; i < particleCount; i++) {
+                    if (i < particleCount * 0.5) {
+                        const r = 11 * Math.cbrt(Math.random());
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos(2 * Math.random() - 1);
+                        targetPositions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+                        targetPositions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+                        targetPositions[i*3+2] = r * Math.cos(phi);
+                    } else {
+                        const r = 18 + Math.random() * 12;
+                        const theta = Math.random() * Math.PI * 2;
+                        targetPositions[i*3] = r * Math.cos(theta);
+                        targetPositions[i*3+1] = (Math.random() - 0.5) * 1.5;
+                        targetPositions[i*3+2] = r * Math.sin(theta);
+                    }
+                }
+            },
+            fireworks: () => {
+                for (let i = 0; i < particleCount; i++) {
+                    const r = 10 + Math.random() * 40;
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.random() * Math.PI;
+                    targetPositions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+                    targetPositions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+                    targetPositions[i*3+2] = r * Math.cos(phi);
+                }
+            }
+        };
+
+        shapes.sphere();
+        for(let i=0; i<particleCount*3; i++) positions[i] = (Math.random()-0.5)*200;
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        window.setShape = (name) => {
+            shapes[name]();
+            document.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            document.getElementById('btn-'+name).classList.add('active');
+        };
+
+        // --- 3. ЛОГИКА УПРАВЛЕНИЯ ---
+        let targetZoom = 60, currentZoom = 60;
+        let targetSpread = 1, currentSpread = 1;
+        let rotX = 0, rotY = 0;
+
+        const videoElement = document.getElementById('video');
+        const hands = new Hands({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}` });
+
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const pts = results.multiHandLandmarks[0];
+                const wrist = pts[0];
+                const middle = pts[12];
+
+                // ВПРАВО-ВЛЕВО (wrist.x) -> ЗУМ
+                targetZoom = THREE.MathUtils.mapLinear(wrist.x, 0.1, 0.9, 110, 25);
+
+                // СЖАТИЕ-РАСКРЫТИЕ -> ПЛОТНОСТЬ
+                const dist = Math.sqrt(Math.pow(wrist.x - middle.x, 2) + Math.pow(wrist.y - middle.y, 2));
+                targetSpread = THREE.MathUtils.mapLinear(dist, 0.12, 0.45, 0.15, 2.5);
+
+                // ВВЕРХ-ВНИЗ -> НАКЛОН
+                rotX = (wrist.y - 0.5) * 1.5;
+                rotY = (wrist.x - 0.5) * 2;
+            }
+        });
+
+        new Camera(videoElement, {
+            onFrame: async () => { await hands.send({ image: videoElement }); },
+            width: 640, height: 480
+        }).start();
+
+        // --- 4. РЕНДЕР ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getElapsedTime();
+
+            currentZoom = THREE.MathUtils.lerp(currentZoom, targetZoom, 0.08);
+            camera.position.z = currentZoom;
+            currentSpread = THREE.MathUtils.lerp(currentSpread, targetSpread, 0.1);
+
+            particleSystem.rotation.x = THREE.MathUtils.lerp(particleSystem.rotation.x, rotX, 0.05);
+            particleSystem.rotation.y = THREE.MathUtils.lerp(particleSystem.rotation.y, rotY + delta * 0.15, 0.05);
+
+            const posArr = geometry.attributes.position.array;
+            const colArr = geometry.attributes.color.array;
+            const c = new THREE.Color();
+
+            for (let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+                posArr[i3] = THREE.MathUtils.lerp(posArr[i3], targetPositions[i3] * currentSpread, 0.08);
+                posArr[i3+1] = THREE.MathUtils.lerp(posArr[i3+1], targetPositions[i3+1] * currentSpread, 0.08);
+                posArr[i3+2] = THREE.MathUtils.lerp(posArr[i3+2], targetPositions[i3+2] * currentSpread, 0.08);
+
+                c.setHSL((i / particleCount + delta * 0.05) % 1, 0.8, 0.6);
+                colArr[i3] = c.r; colArr[i3+1] = c.g; colArr[i3+2] = c.b;
+            }
+            geometry.attributes.position.needsUpdate = true;
+            geometry.attributes.color.needsUpdate = true;
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
